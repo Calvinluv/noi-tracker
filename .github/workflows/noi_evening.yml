@@ -2,10 +2,11 @@ name: NOI 晚间日报
 
 on:
   schedule:
-    # 工作日 21:10 HKT = 13:10 UTC（周一到周五）
-    # 提前 25min 触发，对冲 GitHub Actions cron 延迟
-    - cron: "10 13 * * 1-5"
-  workflow_dispatch: # 支持手动触发
+    # 工作日 20:30 HKT = 12:30 UTC（周一到周五）
+    # 2026-12-19 修复：原 13:10 UTC 实测延迟近 5 小时才跑（拖到凌晨 02:03），
+    # 提前到 12:30 UTC 给不可靠的 GitHub cron 留更大余量。
+    - cron: "30 12 * * 1-5"
+  workflow_dispatch: # cron-job.org 21:35 HKT 兜底触发 / 手动触发
 
 permissions:
   contents: write
@@ -25,10 +26,26 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run evening script
+      - name: Run evening script (retry 3x)
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
-        run: python scripts/noi_evening.py
+        # 2026-12-19 修复：脚本内已有 15min×5 的「数据陈旧」重试，但无法覆盖
+        # 启动阶段的瞬时异常（首个请求失败会 12 秒退出）。这里在 workflow 层
+        # 再加 3 次快速重试（间隔 60s），兜住 etnet 偶发 TLS / 连接重置。
+        # 若脚本自身重试后成功退出，本步骤不会重复执行。
+        run: |
+          for i in 1 2 3; do
+            echo "=== 第 $i/3 次尝试 ==="
+            if python scripts/noi_evening.py; then
+              exit 0
+            fi
+            if [ "$i" -lt 3 ]; then
+              echo "❌ 脚本异常退出，60s 后重试"
+              sleep 60
+            fi
+          done
+          echo "❌ 三次尝试均失败"
+          exit 1
 
       - name: Commit data and reports
         run: |

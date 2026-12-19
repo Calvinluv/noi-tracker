@@ -6,8 +6,8 @@
 
 | 任务 | 时间 (HKT) | 对比逻辑 | 产出 |
 |---|---|---|---|
-| 🌙 早盘对比 | 工作日 08:30 | 今早 vs 昨晚 | `noi_morning_YYYYMMDD.html` |
-| 🌇 晚间日报 | 工作日 21:35 | 今晚 vs 今早 | `noi_daily_YYYYMMDD.html` |
+| 🌙 早盘对比 | 工作日 08:30（cron-job.org 触发） | 今早 vs 昨晚 | `noi_morning_YYYYMMDD.html` |
+| 🌇 晚间日报 | 工作日 20:30（GitHub 定时）/ 21:35（cron-job.org 兜底） | 今晚 vs 今早 | `noi_daily_YYYYMMDD.html` |
 
 数据通过 git commit 回存仓库，HTML 报告通过 GitHub Pages 展示。
 
@@ -74,10 +74,27 @@ noi-tracker/
 ## 时区说明
 
 GitHub Actions cron 使用 UTC。HKT = UTC+8。
-- 早盘 08:30 HKT → cron `30 0 * * 1-5` (UTC 00:30)
-- 晚间 21:35 HKT → cron `35 13 * * 1-5` (UTC 13:35)
+- 早盘 08:30 HKT → cron-job.org 在 UTC 00:30 触发 workflow_dispatch
+- 晚间 20:30 HKT → GitHub cron `30 12 * * 1-5`（UTC 12:30）
+- 晚间 21:35 HKT → cron-job.org 兜底触发 workflow_dispatch（UTC 13:35）
 
-> ⚠️ GitHub Actions cron 可能延迟 5-15 分钟，可接受。
+> ⚠️ 实测 GitHub Actions cron 延迟可达 5–6 小时且偶发跳过（12/18 那次拖到凌晨 02:03）。
+> 因此晚间定时提前到 20:30，并配 cron-job.org 21:35 兜底 + workflow 层 3 次重试。
+
+## 可靠性设计（2026-12-19 加固）
+
+12/18 晚间推送缺失暴露了单点故障，已做以下加固：
+
+| 环节 | 加固措施 |
+|---|---|
+| 合约识别 | 抓首页失败不再抛异常，回退用当前月份推算，保证后续六个合约抓取和微信推送继续 |
+| 晚间 workflow | cron 从 21:10 提前到 20:30；脚本步骤异常退出后间隔 60s 重试 3 次 |
+| 兜底触发 | 保留 cron-job.org 21:35；建议在 21:50 再加一条补触发（见下） |
+| 周末空跑 | 早盘脚本检测周末自动跳过，避免无效对比 |
+
+**cron-job.org 二次补触发建议**：在现有 21:35 HKT（UTC 13:35）任务之外，新增一条
+21:50 HKT（UTC 13:50）指向同一 workflow 的地址，作为二次兜底。
+此项属外部服务配置，需在 cron-job.org 控制台手动添加。
 
 ## 移仓换月
 

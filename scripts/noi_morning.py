@@ -11,6 +11,13 @@ from noi_common import *
 
 
 def main():
+    # 2026-12-19 修复：cron-job.org 不区分周末，周六/周日仍会触发早盘 workflow。
+    # 周末 etnet 数据不更新，跑出来是无效对比；默认跳过，避免空跑与误导报告。
+    # 如需手动强制运行：FORCE_RUN=1 python scripts/noi_morning.py
+    if datetime.now(HKT).weekday() >= 5 and os.environ.get("FORCE_RUN") != "1":
+        print("ℹ️ 周末非交易日，跳过早盘对比（强制运行请设 FORCE_RUN=1）")
+        return
+
     today = get_today_str()
     today_compact = get_today_compact()
     print(f"=== NOI 早盘对比 {today} ===")

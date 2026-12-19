@@ -70,16 +70,30 @@ def determine_contracts():
     """
     抓取首页，确定当前即月合约月份。
     返回 (near_month, far_month)，格式 "YYYYMM"。
+
+    2026-12-19 修复：首页抓取是每次运行的「首个请求」，etnet 偶发 TLS 握手失败 /
+    连接重置时高发于此。原实现首次请求失败即抛异常，导致整个 workflow 在十几秒内
+    退出、完全不推送（12/18 晚间即因此丢失）。现改为抓取失败也回退到当前月份推算，
+    保证后续六个合约的抓取与微信推送照常进行。
     """
-    html = fetch_url(HOME_URL)
-    # 从页面提取即月合约，如 "恒生指數期貨(08/2026)"
-    match = re.search(r'恒生指數期貨\((\d{2})/(\d{4})\)', html)
-    if not match:
+    html = None
+    try:
+        html = fetch_url(HOME_URL, timeout=15, attempts=3)
+    except Exception as e:
+        print(f"  ⚠️ 首页抓取失败（{type(e).__name__}: {e}），回退用当前月份推算合约")
+
+    near = None
+    if html:
+        # 从页面提取即月合约，如 "恒生指數期貨(08/2026)"
+        match = re.search(r'恒生指數期貨\((\d{2})/(\d{4})\)', html)
+        if match:
+            near = f"{match.group(2)}{match.group(1)}"
+
+    if near is None:
         # fallback: 用当前月份
         now = datetime.now(HKT)
         near = f"{now.year}{now.month:02d}"
-    else:
-        near = f"{match.group(2)}{match.group(1)}"
+        print(f"  ℹ️ 合约月份（推算）: {near}")
 
     # 计算下月
     year = int(near[:4])
